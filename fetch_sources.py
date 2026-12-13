@@ -67,24 +67,54 @@ MIN_SCL_FEATURES = 50_000
 USER_AGENT = "rpz-chi-data-pipeline (+https://github.com/iansiwatt/rpz-chi)"
 
 
-def fetch(url: str, *, attempts: int = 5, timeout: int = 180) -> bytes:
+def fetch(url: str, *, attempts: int = 9, timeout: int = 180) -> bytes:
     """GET with exponential backoff. The portal intermittently answers
-    `service-unavailable` even for queries that work moments later."""
+    `service-unavailable` even for queries that work moments later.
+
+    WIDENED 2026-12-03 from 5 attempts (~93 seconds) to 9 (~10 minutes),
+    because 93 seconds was not enough. The scheduled rebuild that morning
+    failed with HTTP 410 on all five attempts; a probe run ten days later
+    got HTTP 200 from the same URL, with the expected header and size. So
+    the dataset was never withdrawn — the portal was simply unwell for
+    longer than the ladder was willing to wait.
+
+    **410 MUST STAY RETRYABLE, however wrong that looks.** 410 Gone means
+    "deliberately removed, do not come back", and treating it as permanent
+    is the textbook reading. This portal uses it for transient states
+    anyway, which is a misleading code for it to choose, and that is exactly
+    the trap: the correct-by-the-book behaviour here is to give up on data
+    that is perfectly fine. If the route is ever genuinely retired, this
+    costs ten minutes before failing with a clear message — a good trade
+    against failing every month on a fault that cures itself.
+    """
     last: Exception | None = None
+    started = time.monotonic()
     for i in range(attempts):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 if resp.status != 200:
                     raise RuntimeError(f"HTTP {resp.status}")
+                if i:
+                    print(f"   attempt {i + 1}/{attempts} succeeded after "
+                          f"{time.monotonic() - started:.0f}s", file=sys.stderr)
                 return resp.read()
         except Exception as exc:  # noqa: BLE001 - retry on anything transient
             last = exc
-            wait = 2 ** i * 3
+            if i == attempts - 1:
+                break          # no point sleeping before giving up
+            # Capped, so the tail of the ladder stays a steady re-check
+            # rather than doubling into quarter-hour gaps.
+            wait = min(3 * 2 ** i, 240)
             print(f"   attempt {i + 1}/{attempts} failed ({exc}); retrying in {wait}s",
                   file=sys.stderr)
             time.sleep(wait)
-    raise SystemExit(f"Giving up on {url}: {last}")
+    # The elapsed figure is the useful part of this message: it says whether
+    # the source was down for a moment or for the whole window, which is the
+    # first thing anyone reading the failure email wants to know.
+    raise SystemExit(
+        f"Giving up on {url} after {attempts} attempts over "
+        f"{time.monotonic() - started:.0f}s: {last}")
 
 
 def fetch_zones_csv(path: str) -> None:
