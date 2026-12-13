@@ -1,23 +1,23 @@
 {
   "schema_version": 1,
-  "data_version": "2026-11-08",
-  "built_at": "2026-11-08T16:52:05Z",
-  "release_tag": "data-2026-11-08",
-  "data_url": "https://github.com/iansiwatt/rpz-chi/releases/download/data-2026-11-08/chicago_parking_zones.geojson",
+  "data_version": "2026-12-13",
+  "built_at": "2026-12-13T15:20:06Z",
+  "release_tag": "data-2026-12-13",
+  "data_url": "https://github.com/iansiwatt/rpz-chi/releases/download/data-2026-12-13/chicago_parking_zones.geojson",
   "filename": "chicago_parking_zones.geojson",
-  "bytes": 8642260,
-  "sha256": "6389e6b45d9aa50197fac31f029770be7614f556acfbe2480045e0afdf2db78a",
-  "feature_count": 11167,
-  "zone_count": 1925,
+  "bytes": 8671173,
+  "sha256": "d1afe3e0959adea67f1df93a545401fb0745f66d634f91cf5d1de46c49ae11d5",
+  "feature_count": 11202,
+  "zone_count": 1940,
   "checks": {
     "ground_truth_all_passed": true,
-    "match_rate": 0.98659,
-    "opposite_side_coverage": 0.90319,
+    "match_rate": 0.98663,
+    "opposite_side_coverage": 0.90367,
     "rows_unmatched": 99
   },
   "source_rows": {
-    "parking_permit_zones_total": 10418,
-    "parking_permit_zones_active": 9915,
+    "parking_permit_zones_total": 10450,
+    "parking_permit_zones_active": 9947,
     "street_center_lines_features": 56338
   }
 }
