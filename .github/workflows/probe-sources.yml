@@ -1,0 +1,92 @@
+name: Probe source endpoints
+
+# A throwaway diagnostic, not part of the pipeline. It fetches nothing of
+# consequence, writes nothing, and publishes nothing — it only reports what
+# the Chicago Data Portal answers for each candidate URL.
+#
+# WHY IT EXISTS. On 2026-12-03 the scheduled rebuild failed: the Parking
+# Permit Zones CSV returned HTTP 410 Gone, five times across the retry
+# ladder. 410 means deliberately removed, not missing. data.gov's current
+# harvest record for that dataset (metadata modified 2026-08-07) still lists
+# the dataset as live but advertises its CSV at /api/v3/views/{id}/export.csv
+# rather than the /api/views/{id}/rows.csv that fetch_sources.py uses — which
+# fits Socrata retiring a legacy export route.
+#
+# That is a hypothesis built on reading. Neither the authoring sandbox nor
+# the user's machine can reach data.cityofchicago.org, so a run here is the
+# only place to settle it. Street Center Lines uses a DIFFERENT API family
+# (/resource/{id}.geojson) and never got to run on the 3rd, so its health is
+# equally unknown.
+#
+# Delete this file once the pipeline is fixed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe every candidate URL
+        run: |
+          # NOT `set -e`: a failing or refused request is a RESULT here, and
+          # aborting on the first one would hide every URL after it.
+          set -uo pipefail
+
+          UA='rpz-chi-data-pipeline (+https://github.com/iansiwatt/rpz-chi)'
+
+          probe () {
+            local label="$1" url="$2"
+            echo "────────────────────────────────────────────────────────"
+            echo "$label"
+            echo "  $url"
+            # -s quiet, -L follow redirects (a move would show as 200 here,
+            # so %{url_effective} is printed to reveal it), -A the same User
+            # Agent the pipeline sends in case the portal varies by client.
+            local out
+            out=$(curl -sS -L --max-time 60 -A "$UA" \
+                    -o /tmp/body.bin \
+                    -w '%{http_code}|%{content_type}|%{size_download}|%{url_effective}' \
+                    "$url" 2>/tmp/err.txt)
+            if [ -z "$out" ]; then
+              echo "  REQUEST FAILED: $(tr -d '\n' < /tmp/err.txt)"
+              echo
+              return
+            fi
+            local code type size eff
+            IFS='|' read -r code type size eff <<< "$out"
+            echo "  HTTP $code   $type   ${size} bytes"
+            [ "$eff" != "$url" ] && echo "  redirected to: $eff"
+            echo "  first bytes:"
+            head -c 300 /tmp/body.bin | tr -d '\r' | sed 's/^/    /'
+            echo
+            echo
+          }
+
+          echo "PARKING PERMIT ZONES  (u9xt-hiju) — the dataset that 410'd"
+          probe "1. legacy export, what fetch_sources.py uses today" \
+            'https://data.cityofchicago.org/api/views/u9xt-hiju/rows.csv?accessType=DOWNLOAD'
+          probe "2. v3 export, what data.gov now advertises" \
+            'https://data.cityofchicago.org/api/v3/views/u9xt-hiju/export.csv?accessType=DOWNLOAD'
+          probe "3. SODA csv — same API family the SCL fetch already uses" \
+            'https://data.cityofchicago.org/resource/u9xt-hiju.csv?$limit=3'
+          probe "4. SODA row count — is the dataset still populated?" \
+            'https://data.cityofchicago.org/resource/u9xt-hiju.csv?$select=count(*)'
+          probe "5. view metadata — does the dataset still exist at all?" \
+            'https://data.cityofchicago.org/api/views/u9xt-hiju.json'
+
+          echo
+          echo "STREET CENTER LINES  (pr57-gg9e) — never reached on the 3rd"
+          probe "6. SODA geojson, what fetch_sources.py uses today" \
+            'https://data.cityofchicago.org/resource/pr57-gg9e.geojson?$limit=1'
+          probe "7. SODA row count" \
+            'https://data.cityofchicago.org/resource/pr57-gg9e.csv?$select=count(*)'
+          probe "8. legacy export — is it retired here too?" \
+            'https://data.cityofchicago.org/api/views/pr57-gg9e/rows.csv?accessType=DOWNLOAD'
+
+          echo "────────────────────────────────────────────────────────"
+          echo "Probe finished. The step is green regardless of what the"
+          echo "portal answered — read the codes above, not the job status."
